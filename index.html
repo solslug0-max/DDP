@@ -1,26 +1,700 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Plataforma DDP</title>
-    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    
-    <?!= include('Estilos'); ?>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#2b221b" />
+  <title>La Fábrica de Casa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="estilos.css" />
 </head>
 <body>
-    <div id="root"></div>
+  <div id="root"></div>
 
-    <?!= include('Global'); ?>
-    
-    <?!= include('Screen_Market'); ?>
-    <?!= include('Screen_Gantt'); ?>
-    <?!= include('Screen_Admin'); ?>
-    
-    <?!= include('App'); ?>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="engine.js"></script>
+  <script type="text/babel" data-presets="react">
+    const { useEffect, useMemo, useState } = React;
+    const F = Fabrica;
+
+    const AISLES = {
+      verduras: "Fruta y verdura",
+      carne: "Carnicería",
+      lacteos: "Lácteos",
+      panaderia: "Panadería",
+      abarrotes: "Abarrotes",
+      especias: "Especias",
+      limpieza: "Limpieza",
+      otros: "Otros"
+    };
+    const CATS = [
+      { id: "all", label: "Todo" },
+      { id: "verduras", label: "Verdura" },
+      { id: "nevera", label: "Nevera" },
+      { id: "congelador", label: "Congelador" },
+      { id: "despensa", label: "Despensa" },
+      { id: "especias", label: "Especias" }
+    ];
+    const WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+
+    function greet(name) {
+      const h = new Date().getHours();
+      if (h < 12) return "Buenos días, " + name;
+      if (h < 19) return "Buenas tardes, " + name;
+      return "Buenas noches, " + name;
+    }
+
+    function statusLabel(status) {
+      if (status === "ok") return "Alcanza";
+      if (status === "tight") return "Justo";
+      if (status === "short") return "Falta algo";
+      if (status === "no") return "Hay que comprar";
+      return "Sin plato";
+    }
+
+    function Jar({ item }) {
+      const ratio = item.capacity > 0 ? Math.min(1, item.qty / item.capacity) : 0;
+      return (
+        <div className="jar" aria-hidden="true">
+          <div className="jar-fill" style={{ height: Math.round(ratio * 100) + "%" }} />
+        </div>
+      );
+    }
+
+    function Toast({ toast, onDone }) {
+      useEffect(() => {
+        if (!toast) return;
+        const t = setTimeout(onDone, 2200);
+        return () => clearTimeout(t);
+      }, [toast]);
+      if (!toast) return null;
+      return <div className="toast">{toast}</div>;
+    }
+
+    function Onboarding({ onDone }) {
+      const pages = [
+        {
+          title: "La fábrica de la casa",
+          text: "Tú ya diriges la cocina como una fábrica: planificas, compras, cocinas y vuelves a comprar. Esta app es tu tablero."
+        },
+        {
+          title: "Nunca peses nada",
+          text: "El arroz, el aceite o la harina se miden a ojo: vacío, poco, regular o lleno. Los huevos y las cebollas se cuentan con un toque."
+        },
+        {
+          title: "El menú manda",
+          text: "Elige qué se come. La fábrica calcula los ingredientes, resta lo que ya hay y arma la lista del mercado."
+        },
+        {
+          title: "Cocinar actualiza el stock",
+          text: "Cuando el plato está listo, un botón. Las recetas descuentan solas. Tú no haces inventario cada noche."
+        }
+      ];
+      const [i, setI] = useState(0);
+      const last = i === pages.length - 1;
+      return (
+        <div className="overlay">
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "flex-end", paddingBottom: 24 }}>
+            <p className="hint" style={{ color: "#d9a441", letterSpacing: "0.14em", textTransform: "uppercase" }}>
+              {i + 1} / {pages.length}
+            </p>
+            <h1>{pages[i].title}</h1>
+            <p>{pages[i].text}</p>
+          </div>
+          <button className="btn btn-primary btn-wide" onClick={() => last ? onDone() : setI(i + 1)}>
+            {last ? "Entrar a la cocina" : "Siguiente"}
+          </button>
+        </div>
+      );
+    }
+
+    function Recuento({ state, onSet, onClose }) {
+      const queue = state.items.filter((it) => it.kind === "level" || it.kind === "pack" || it.kind === "count");
+      const [i, setI] = useState(0);
+      const item = queue[i];
+      if (!item) {
+        return (
+          <div className="overlay">
+            <div className="recuento-card">
+              <div className="big">✅</div>
+              <h2>Despensa al día</h2>
+              <p>Con eso basta. La próxima vez, solo corrige lo que cambió.</p>
+            </div>
+            <button className="btn btn-primary btn-wide" onClick={onClose}>Listo</button>
+          </div>
+        );
+      }
+      const go = (n) => (i + 1 >= queue.length ? onClose() : setI(i + 1));
+      return (
+        <div className="overlay">
+          <p className="hint" style={{ color: "#d9a441" }}>Recuento rápido · {i + 1}/{queue.length}</p>
+          <div className="recuento-card">
+            <div className="big">{item.emoji}</div>
+            <h2>¿Cuánto {item.name.toLowerCase()} queda?</h2>
+            <p>Míralo y toca. No hace falta medirlo.</p>
+          </div>
+          {item.kind === "count" ? (
+            <div>
+              <div className="stepper" style={{ justifyContent: "center", marginBottom: 16 }}>
+                <button onClick={() => onSet(F.adjustCount(state, item.id, -1))}>−</button>
+                <b style={{ fontSize: 28 }}>{Math.round(item.qty)}</b>
+                <button onClick={() => onSet(F.adjustCount(state, item.id, 1))}>+</button>
+              </div>
+              <button className="btn btn-primary btn-wide" onClick={() => go()}>Siguiente</button>
+            </div>
+          ) : item.kind === "pack" ? (
+            <div>
+              <div className="stepper" style={{ justifyContent: "center", marginBottom: 16 }}>
+                <button onClick={() => onSet(F.addPacks(state, item.id, -1))}>−</button>
+                <b style={{ fontSize: 28 }}>{F.packCount(item)}</b>
+                <button onClick={() => onSet(F.addPacks(state, item.id, 1))}>+</button>
+              </div>
+              <p className="hint" style={{ textAlign: "center", color: "#e6d8c6" }}>{item.packLabel}</p>
+              <button className="btn btn-primary btn-wide" onClick={() => go()}>Siguiente</button>
+            </div>
+          ) : (
+            <div className="level-grid">
+              {F.LEVELS.map((lv) => (
+                <button
+                  key={lv.id}
+                  className={"level-btn" + (F.levelFromQty(item) === lv.id ? " on" : "")}
+                  onClick={() => { onSet(F.setLevel(state, item.id, lv.id)); go(); }}
+                >
+                  {lv.short}
+                </button>
+              ))}
+            </div>
+          )}
+          <button className="btn btn-ghost btn-wide" style={{ marginTop: 8, color: "#fff6ea", borderColor: "#5a4c40" }} onClick={() => go()}>
+            Saltar
+          </button>
+        </div>
+      );
+    }
+
+    function ItemSheet({ item, state, onSet, onClose }) {
+      if (!item) return null;
+      const daily = F.dailyUseFromPlan(state, item.id, new Date(), 7);
+      const meals = F.coverageMeals(item, daily);
+      return (
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <div className="meal-emoji">{item.emoji}</div>
+              <div>
+                <h2 style={{ margin: 0 }}>{item.name}</h2>
+                <p className="hint">{F.displayStock(item)} · {AISLES[item.aisle] || item.aisle}</p>
+              </div>
+            </div>
+            {item.kind === "level" && (
+              <div className="level-grid">
+                {F.LEVELS.map((lv) => (
+                  <button
+                    key={lv.id}
+                    className={"level-btn" + (F.levelFromQty(item) === lv.id ? " on" : "")}
+                    onClick={() => onSet(F.setLevel(state, item.id, lv.id))}
+                  >
+                    {lv.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {item.kind === "count" && (
+              <div className="stepper" style={{ justifyContent: "center", margin: "18px 0" }}>
+                <button onClick={() => onSet(F.adjustCount(state, item.id, -1))}>−</button>
+                <b style={{ fontSize: 32 }}>{Math.round(item.qty)}</b>
+                <button onClick={() => onSet(F.adjustCount(state, item.id, 1))}>+</button>
+              </div>
+            )}
+            {item.kind === "pack" && (
+              <div>
+                <p className="hint" style={{ textAlign: "center" }}>Cada toque es {item.packLabel || "un paquete"}</p>
+                <div className="row-actions">
+                  <button className="btn btn-ghost" onClick={() => onSet(F.addPacks(state, item.id, -1))}>Usé uno</button>
+                  <button className="btn btn-sage" onClick={() => onSet(F.addPacks(state, item.id, 1))}>Compré uno</button>
+                </div>
+              </div>
+            )}
+            {item.kind !== "pack" && (
+              <div className="row-actions">
+                <button className="btn btn-ghost" onClick={() => onSet(F.addPacks(state, item.id, -1))}>Usé un paquete</button>
+                <button className="btn btn-sage" onClick={() => onSet(F.addPacks(state, item.id, 1))}>Compré un paquete</button>
+              </div>
+            )}
+            <p className="hint" style={{ marginTop: 16 }}>
+              {daily > 0 && meals !== null
+                ? (meals <= 0 ? "Con el menú de esta semana, esto no alcanza." : "Con el menú de esta semana, alcanza unos " + meals + " días.")
+                : "Si no está en el menú, solo avisa cuando se vea bajo."}
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    function RecipeSheet({ recipe, state, dateKey, slotId, onSet, onClose, onToast }) {
+      if (!recipe) return null;
+      const people = state.settings.people;
+      const av = F.recipeAvailability(state, recipe, people);
+      const ings = F.scaleIngredients(recipe, people);
+      return (
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <div className="meal-emoji">{recipe.emoji}</div>
+              <div>
+                <h2 style={{ margin: 0 }}>{recipe.name}</h2>
+                <p className="hint">{recipe.minutes} min · {people} personas</p>
+              </div>
+            </div>
+            <div style={{ margin: "12px 0" }}>
+              <span className={"pill " + av.status}>{statusLabel(av.status)}</span>
+            </div>
+            {ings.map((ing) => {
+              const it = F.itemById(state, ing.itemId);
+              const ok = it && it.qty + 0.0001 >= ing.qty;
+              return (
+                <div key={ing.itemId} className="item-row" style={{ gridTemplateColumns: "36px 1fr auto" }}>
+                  <div>{it ? it.emoji : "•"}</div>
+                  <div>
+                    <h3>{it ? it.name : ing.itemId}</h3>
+                    <p>Necesitas {it ? F.formatQty(ing.qty, it.unit) : ing.qty}</p>
+                  </div>
+                  <span className={"pill " + (ok ? "ok" : "no")}>{ok ? "Hay" : "Falta"}</span>
+                </div>
+              );
+            })}
+            <div className="row-actions">
+              {slotId && (
+                <button className="btn btn-ghost" onClick={() => { onSet(F.setMeal(state, dateKey, slotId, recipe.id)); onClose(); onToast("Puesto en el menú"); }}>
+                  Poner en el menú
+                </button>
+              )}
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  onSet(F.cookRecipe(state, recipe.id, people));
+                  onClose();
+                  onToast("Despensa actualizada");
+                }}
+              >
+                Ya se cocinó
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function PickerSheet({ state, dateKey, slotId, onSet, onClose }) {
+      const list = state.recipes.filter((r) => !slotId || r.mealType === slotId || true);
+      return (
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <h2 style={{ marginTop: 0 }}>¿Qué comemos?</h2>
+            <button className="btn btn-ghost btn-wide" style={{ marginBottom: 10 }} onClick={() => { onSet(F.setMeal(state, dateKey, slotId, null)); onClose(); }}>
+              Dejar vacío
+            </button>
+            <div className="recipe-grid">
+              {list.map((r) => {
+                const av = F.recipeAvailability(state, r, state.settings.people);
+                return (
+                  <button key={r.id} className="recipe-card" onClick={() => { onSet(F.setMeal(state, dateKey, slotId, r.id)); onClose(); }}>
+                    <div className="meal-emoji">{r.emoji}</div>
+                    <div>
+                      <h3>{r.name}</h3>
+                      <p>{r.minutes} min</p>
+                    </div>
+                    <span className={"pill " + av.status}>{statusLabel(av.status)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function AddItemSheet({ state, onSet, onClose, onToast }) {
+      const [name, setName] = useState("");
+      const [kind, setKind] = useState("level");
+      return (
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <h2 style={{ marginTop: 0 }}>Nuevo ingrediente</h2>
+            <p className="hint">Dile a la fábrica cómo lo ves tú, no cómo lo pesaría una báscula.</p>
+            <input className="text" placeholder="Nombre, por ejemplo: Garbanzos" value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="chips">
+              {[
+                { id: "level", label: "A ojo (tarro)" },
+                { id: "count", label: "Unidades" },
+                { id: "pack", label: "Paquetes" }
+              ].map((k) => (
+                <button key={k.id} className={"chip" + (kind === k.id ? " on" : "")} onClick={() => setKind(k.id)}>{k.label}</button>
+              ))}
+            </div>
+            <button
+              className="btn btn-primary btn-wide"
+              disabled={!name.trim()}
+              onClick={() => {
+                const id = name.trim().toLowerCase().replace(/\s+/g, "-");
+                const patch = kind === "count"
+                  ? { id, name: name.trim(), kind, unit: "ud", packQty: 1, packLabel: "unidades", capacity: 8, minQty: 1, qty: 0, emoji: "🧺" }
+                  : kind === "pack"
+                    ? { id, name: name.trim(), kind, unit: "ud", packQty: 1, packLabel: "paquetes", capacity: 6, minQty: 1, qty: 0, emoji: "📦" }
+                    : { id, name: name.trim(), kind, unit: "g", packQty: 500, packLabel: "paquete", capacity: 1000, minQty: 150, qty: 500, emoji: "🫙" };
+                onSet(F.upsertItem(state, patch));
+                onToast("Añadido a la despensa");
+                onClose();
+              }}
+            >
+              Guardar
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    function SettingsSheet({ state, onSet, onClose }) {
+      return (
+        <div className="sheet-backdrop" onClick={onClose}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="grab" />
+            <h2 style={{ marginTop: 0 }}>La casa</h2>
+            <div className="settings-row">
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>¿Para quién cocina?</h3>
+                <p className="hint">Así las recetas rinden bien</p>
+              </div>
+              <div className="stepper">
+                <button onClick={() => onSet({ ...state, settings: { ...state.settings, people: Math.max(1, state.settings.people - 1) } })}>−</button>
+                <b>{state.settings.people}</b>
+                <button onClick={() => onSet({ ...state, settings: { ...state.settings, people: state.settings.people + 1 } })}>+</button>
+              </div>
+            </div>
+            <div className="settings-row">
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Nombre</h3>
+                <p className="hint">Como la saluda la app</p>
+              </div>
+            </div>
+            <input
+              className="text"
+              value={state.settings.cookName}
+              onChange={(e) => onSet({ ...state, settings: { ...state.settings, cookName: e.target.value } })}
+            />
+            <button
+              className="btn btn-ghost btn-wide"
+              style={{ marginTop: 16 }}
+              onClick={() => { onSet(F.createDefaultState()); onClose(); }}
+            >
+              Restaurar cocina de ejemplo
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    function Hoy({ state, onSet, openRecipe, onToast }) {
+      const today = F.isoDate(new Date());
+      const meals = F.mealsForDay(state, today);
+      const missing = F.missingForDay(state, today);
+      const lows = F.lowStockItems(state);
+      const shop = F.computeShoppingList(state, new Date(), 7);
+      return (
+        <div className="screen">
+          <h1 className="hello">{greet(state.settings.cookName)}</h1>
+          <p className="hint" style={{ marginTop: -8, marginBottom: 16 }}>Hoy la fábrica tiene estos tres turnos.</p>
+          {meals.map((m) => (
+            <div key={m.slot.id} className="card meal-card" style={{ marginBottom: 10 }}>
+              <div className="meal-emoji">{m.recipe ? m.recipe.emoji : m.slot.icon}</div>
+              <div style={{ flex: 1 }}>
+                <p>{m.slot.label}</p>
+                <h3>{m.recipe ? m.recipe.name : "Sin plato aún"}</h3>
+              </div>
+              {m.availability && <span className={"pill " + m.availability.status}>{statusLabel(m.availability.status)}</span>}
+              {m.recipe && !(m.entry && m.entry.cooked) && (
+                <button className="btn btn-primary" style={{ padding: "10px 12px" }} onClick={() => {
+                  onSet(F.cookPlannedMeal(state, today, m.slot.id));
+                  onToast("Listo. La despensa ya descontó " + m.recipe.name.toLowerCase());
+                }}>Ya está</button>
+              )}
+              {m.entry && m.entry.cooked && <span className="pill ok">Cocinado</span>}
+            </div>
+          ))}
+          {missing.length > 0 && (
+            <div className="alert-strip">
+              <div>
+                <strong>Para hoy falta</strong>
+                <div><span>{missing.join(", ")}</span></div>
+              </div>
+            </div>
+          )}
+          {missing.length === 0 && shop.length > 0 && (
+            <div className="alert-strip">
+              <div>
+                <strong>{shop.length} cosas para el mercado</strong>
+                <div><span>Calculadas con el menú de la semana</span></div>
+              </div>
+            </div>
+          )}
+          {lows.length > 0 && (
+            <div className="card" style={{ marginTop: 12 }}>
+              <p className="aisle-title" style={{ marginTop: 0 }}>Se está acabando</p>
+              {lows.slice(0, 6).map((it) => (
+                <div key={it.id} className="item-row">
+                  <div className="meal-emoji" style={{ width: 40, height: 40, fontSize: 20 }}>{it.emoji}</div>
+                  <div>
+                    <h3>{it.name}</h3>
+                    <p>{F.displayStock(it)}</p>
+                  </div>
+                  <Jar item={it} />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function Despensa({ state, onOpen, onAdd, onRecuento }) {
+      const [cat, setCat] = useState("all");
+      const items = state.items.filter((it) => cat === "all" || it.category === cat);
+      return (
+        <div className="screen">
+          <h1 className="hello">Despensa</h1>
+          <p className="hint" style={{ marginTop: -8 }}>Míralo como tarros, no como gramos.</p>
+          <div className="chips">
+            {CATS.map((c) => (
+              <button key={c.id} className={"chip" + (cat === c.id ? " on" : "")} onClick={() => setCat(c.id)}>{c.label}</button>
+            ))}
+          </div>
+          <div className="row-actions" style={{ marginBottom: 8 }}>
+            <button className="btn btn-ghost" onClick={onRecuento}>Recuento rápido</button>
+            <button className="btn btn-sage" onClick={onAdd}>Añadir</button>
+          </div>
+          <div className="card">
+            {items.map((it) => (
+              <button key={it.id} className="item-row" style={{ width: "100%", background: "none", borderLeft: 0, borderRight: 0, borderTop: 0, textAlign: "left" }} onClick={() => onOpen(it.id)}>
+                <div className="meal-emoji" style={{ width: 44, height: 44 }}>{it.emoji}</div>
+                <div>
+                  <h3>{it.name}</h3>
+                  <p>{F.displayStock(it)}{F.isLow(it) ? " · bajo" : ""}</p>
+                </div>
+                {it.kind === "count" ? <b>{Math.round(it.qty)}</b> : <Jar item={it} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function Menu({ state, onPick, openRecipe }) {
+      const today = F.isoDate(new Date());
+      const week = F.weekDates(new Date());
+      const [day, setDay] = useState(today);
+      const meals = F.mealsForDay(state, day);
+      const shop = F.computeShoppingList(state, F.mondayOf(new Date()), 7);
+      return (
+        <div className="screen">
+          <h1 className="hello">Menú de la semana</h1>
+          <p className="hint" style={{ marginTop: -8 }}>Esto es el plan de producción.</p>
+          <div className="week">
+            {week.map((d, i) => {
+              const dt = new Date(d + "T12:00:00");
+              return (
+                <button key={d} className={"day-btn" + (day === d ? " on" : "") + (d === today ? " today" : "")} onClick={() => setDay(d)}>
+                  <span>{WEEKDAYS[i]}</span>
+                  <b>{dt.getDate()}</b>
+                </button>
+              );
+            })}
+          </div>
+          <div className="card">
+            {meals.map((m) => (
+              <button key={m.slot.id} className="slot" onClick={() => onPick(day, m.slot.id)}>
+                <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                  <div className="meal-emoji">{m.recipe ? m.recipe.emoji : m.slot.icon}</div>
+                  <div>
+                    <p className="hint" style={{ margin: 0 }}>{m.slot.label}</p>
+                    <h3 style={{ margin: 0, fontSize: 18 }}>{m.recipe ? m.recipe.name : "Elegir plato"}</h3>
+                  </div>
+                </div>
+                {m.availability
+                  ? <span className={"pill " + m.availability.status}>{statusLabel(m.availability.status)}</span>
+                  : <span className="pill idle">Vacío</span>}
+              </button>
+            ))}
+          </div>
+          <div className="alert-strip" style={{ marginTop: 14 }}>
+            <div>
+              <strong>{shop.length === 0 ? "La semana está cubierta" : shop.length + " ingredientes por comprar"}</strong>
+              <div><span>La lista sale sola del menú y de lo que hay</span></div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function Compras({ state, onSet, onToast }) {
+      const list = F.computeShoppingList(state, new Date(), 7);
+      const groups = {};
+      list.forEach((row) => {
+        const k = row.aisle || "otros";
+        groups[k] = groups[k] || [];
+        groups[k].push(row);
+      });
+      return (
+        <div className="screen">
+          <h1 className="hello">Mercado</h1>
+          <p className="hint" style={{ marginTop: -8 }}>Marca lo que ya echaste al carrito. Entra solo a la despensa.</p>
+          {list.length === 0 && <div className="card empty">No hace falta comprar. El menú cabe en lo que hay.</div>}
+          {Object.keys(groups).map((aisle) => (
+            <div key={aisle}>
+              <div className="aisle-title">{AISLES[aisle] || aisle}</div>
+              <div className="card">
+                {groups[aisle].map((row) => (
+                  <button
+                    key={row.id}
+                    className="shop-row"
+                    onClick={() => {
+                      onSet(F.receiveShopping(state, row));
+                      onToast("Guardado: " + row.name);
+                    }}
+                  >
+                    <div className="check">✓</div>
+                    <div className="meal-emoji" style={{ width: 40, height: 40, fontSize: 20 }}>{row.emoji}</div>
+                    <div style={{ flex: 1 }}>
+                      <h3 style={{ margin: 0, fontSize: 16 }}>{row.name}</h3>
+                      <p className="hint" style={{ margin: 0 }}>
+                        {row.kind === "count"
+                          ? Math.round(row.buyQty) + " " + (row.packLabel || row.unit)
+                          : row.packs + " " + (row.packLabel || "paquete")}
+                        {row.reason === "menu" ? " · para el menú" : " · reponer"}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    function Recetas({ state, openRecipe }) {
+      const [q, setQ] = useState("");
+      const list = state.recipes.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
+      return (
+        <div className="screen">
+          <h1 className="hello">Recetas</h1>
+          <p className="hint" style={{ marginTop: -8 }}>Cada plato es una ficha de producción.</p>
+          <input className="text" placeholder="Buscar" value={q} onChange={(e) => setQ(e.target.value)} style={{ margin: "8px 0 12px" }} />
+          <div className="recipe-grid">
+            {list.map((r) => {
+              const av = F.recipeAvailability(state, r, state.settings.people);
+              return (
+                <button key={r.id} className="recipe-card" onClick={() => openRecipe(r.id)}>
+                  <div className="meal-emoji">{r.emoji}</div>
+                  <div>
+                    <h3>{r.name}</h3>
+                    <p>{r.minutes} min · {r.servings} raciones</p>
+                  </div>
+                  <span className={"pill " + av.status}>{statusLabel(av.status)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [state, setState] = useState(() => F.loadState());
+      const [view, setView] = useState("hoy");
+      const [toast, setToast] = useState(null);
+      const [itemId, setItemId] = useState(null);
+      const [recipeId, setRecipeId] = useState(null);
+      const [picker, setPicker] = useState(null);
+      const [recuento, setRecuento] = useState(false);
+      const [addItem, setAddItem] = useState(false);
+      const [settings, setSettings] = useState(false);
+
+      useEffect(() => { F.saveState(state); }, [state]);
+
+      const item = itemId ? F.itemById(state, itemId) : null;
+      const recipe = recipeId ? F.recipeById(state, recipeId) : null;
+
+      const nav = [
+        { id: "hoy", ico: "🏠", label: "Hoy" },
+        { id: "despensa", ico: "🫙", label: "Despensa" },
+        { id: "menu", ico: "📅", label: "Menú" },
+        { id: "compras", ico: "🛒", label: "Mercado" },
+        { id: "recetas", ico: "📖", label: "Recetas" }
+      ];
+
+      return (
+        <div className="app-shell">
+          <header className="topbar">
+            <div className="brand">La Fábrica <small>de la casa</small></div>
+            <button className="icon-btn" onClick={() => setSettings(true)} aria-label="Ajustes">⚙️</button>
+          </header>
+
+          {view === "hoy" && <Hoy state={state} onSet={setState} openRecipe={setRecipeId} onToast={setToast} />}
+          {view === "despensa" && <Despensa state={state} onOpen={setItemId} onAdd={() => setAddItem(true)} onRecuento={() => setRecuento(true)} />}
+          {view === "menu" && <Menu state={state} onPick={(d, s) => setPicker({ dateKey: d, slotId: s })} openRecipe={setRecipeId} />}
+          {view === "compras" && <Compras state={state} onSet={setState} onToast={setToast} />}
+          {view === "recetas" && <Recetas state={state} openRecipe={setRecipeId} />}
+
+          <nav className="bottom-nav">
+            {nav.map((n) => (
+              <button key={n.id} className={view === n.id ? "on" : ""} onClick={() => setView(n.id)}>
+                <span className="ico">{n.ico}</span>{n.label}
+              </button>
+            ))}
+          </nav>
+
+          {item && <ItemSheet item={item} state={state} onSet={setState} onClose={() => setItemId(null)} />}
+          {recipe && (
+            <RecipeSheet
+              recipe={recipe}
+              state={state}
+              dateKey={F.isoDate(new Date())}
+              slotId={null}
+              onSet={setState}
+              onClose={() => setRecipeId(null)}
+              onToast={setToast}
+            />
+          )}
+          {picker && (
+            <PickerSheet
+              state={state}
+              dateKey={picker.dateKey}
+              slotId={picker.slotId}
+              onSet={setState}
+              onClose={() => setPicker(null)}
+            />
+          )}
+          {addItem && <AddItemSheet state={state} onSet={setState} onClose={() => setAddItem(false)} onToast={setToast} />}
+          {settings && <SettingsSheet state={state} onSet={setState} onClose={() => setSettings(false)} />}
+          {recuento && <Recuento state={state} onSet={setState} onClose={() => setRecuento(false)} />}
+          {!state.settings.onboarded && (
+            <Onboarding onDone={() => setState({ ...state, settings: { ...state.settings, onboarded: true } })} />
+          )}
+          <Toast toast={toast} onDone={() => setToast(null)} />
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
 </body>
 </html>
