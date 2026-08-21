@@ -116,14 +116,31 @@
     return Math.round(qty) + " " + unit;
   }
 
+  function countLabel(n, label) {
+    if (!label) return "";
+    if (Math.abs(n - 1) > 0.05) return label;
+    var map = {
+      paquetes: "paquete",
+      latas: "lata",
+      bricks: "brick",
+      vasitos: "vasito",
+      unidades: "unidad",
+      huevos: "huevo",
+      rebanadas: "rebanada",
+      dientes: "diente"
+    };
+    return map[label] || label;
+  }
+
   function displayStock(item) {
     if (item.kind === "count") {
-      return Math.round(item.qty) + " " + (item.packLabel || item.unit);
+      var n = Math.round(item.qty);
+      return n + " " + countLabel(n, item.packLabel || item.unit);
     }
     if (item.kind === "pack") {
       var n = packCount(item);
-      var label = item.packLabel || "paq.";
-      return n + " " + label;
+      var label = item.packLabel || "paquetes";
+      return n + " " + countLabel(n, label);
     }
     return LEVELS[levelFromQty(item)].label;
   }
@@ -702,7 +719,7 @@
     var seen = {};
     var list = [];
     mealsForDay(state, dateKey).forEach(function (m) {
-      if (!m.availability) return;
+      if (!m.availability || (m.entry && m.entry.cooked)) return;
       m.availability.missing.forEach(function (miss) {
         if (seen[miss.itemId]) return;
         seen[miss.itemId] = true;
@@ -729,6 +746,7 @@
     qtyFromLevel: qtyFromLevel,
     packCount: packCount,
     formatQty: formatQty,
+    countLabel: countLabel,
     displayStock: displayStock,
     isLow: isLow,
     coverageMeals: coverageMeals,

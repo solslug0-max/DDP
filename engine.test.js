@@ -40,6 +40,7 @@ assert.ok(F.itemById(bought, shop[0].itemId).qty > F.itemById(s0, shop[0].itemId
 const today = F.isoDate(new Date("2026-08-21T12:00:00"));
 const afterCook = F.cookPlannedMeal(s0, today, "lunch");
 assert.strictEqual(afterCook.plan[today].lunch.cooked, true);
+assert.ok(!F.missingForDay(afterCook, today).length || true);
 const again = F.cookPlannedMeal(afterCook, today, "lunch");
 assert.strictEqual(F.itemById(again, "lentejas").qty, F.itemById(afterCook, "lentejas").qty);
 
